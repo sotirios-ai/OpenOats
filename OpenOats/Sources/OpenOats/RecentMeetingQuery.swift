@@ -13,6 +13,17 @@ enum RecentMeetingQuery {
         return terms.contains(where:summaryWords.contains) ? .summary : .identity
     }
 
+    static func stepsBack(_ text: String) -> Int? {
+        let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }
+            .filter { !["the","hte","teh","please","what","about","and"].contains($0) }
+            .joined(separator:" ")
+        if ["previous","previous one","previous oene","previous meeting","one before","one before that","before that","previous to that","previosu to tha","previous to tha","previous to this"].contains(words) { return 1 }
+        let parts = words.split(separator:" ")
+        if parts.count == 3, ["meeting","meetings","calls"].contains(parts[1]), parts[2] == "back",
+           let count = Int(parts[0]), count > 0 { return count }
+        return nil
+    }
+
     static func savedSummary(_ lines:[String]) -> String? {
         var depth: Int?, body: [String] = []
         for line in lines {
