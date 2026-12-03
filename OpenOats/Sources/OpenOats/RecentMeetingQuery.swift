@@ -13,6 +13,18 @@ enum RecentMeetingQuery {
         return terms.contains(where:summaryWords.contains) ? .summary : .identity
     }
 
+    static func selection(_ question: String, titles: [String]) -> Int? {
+        let words = question.lowercased().split { !$0.isLetter && !$0.isNumber }
+        let filler = Set("tell telle me about the hte teh that one meeting call please recap summarize".split(separator:" "))
+        let identifiers = Set(words).subtracting(filler)
+        guard !identifiers.isEmpty else { return nil }
+        let matches = titles.indices.filter { index in
+            let title = titles[index].lowercased().split { !$0.isLetter && !$0.isNumber }
+            return identifiers.isSubset(of:Set(title))
+        }
+        return matches.count == 1 ? matches.first : nil
+    }
+
     static func stepsBack(_ text: String) -> Int? {
         let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }
             .filter { !["the","hte","teh","please","what","about","and"].contains($0) }
