@@ -276,7 +276,13 @@ struct LibraryWorkspace: View {
                 }.transition(Theme.pageTransition)
                 }
             }.animation(Theme.navigationSpring,value:composing || !question.isEmpty || choosingSource)
-                .padding(12).calendarGlass(radius:20)
+                .padding(12)
+                .background {
+                    Color.clear.contentShape(Rectangle())
+                        .onTapGesture { composing = true }
+                        .accessibilityHidden(true)
+                }
+                .calendarGlass(radius:20)
                 .overlay { RoundedRectangle(cornerRadius:20).strokeBorder(composing ? Theme.accent.opacity(0.65) : .clear).allowsHitTesting(false) }
         }.frame(maxWidth:560).frame(maxWidth:.infinity).padding(.top,8)
     }
