@@ -82,11 +82,14 @@ struct LibraryWorkspace: View {
         VStack(alignment:.leading, spacing:0) {
             HStack(spacing:7) {
                 Image(systemName:section == "Ask" ? "house" : "rectangle.grid.1x2")
-                Text(section == "Ask" ? "Home" : section)
+                Text(section == "Ask" ? (submitted.isEmpty ? "Home" : "Ask OpenOats") : section)
                 Spacer()
-                Text(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                if section == "Ask" && !submitted.isEmpty {
+                    Button("Back to Home") { history.removeAll(); linkedAnswer = nil; submitted = ""; question = ""; response = ""; status = ""; evidence = [] }.disabled(busy)
+                } else { Text(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())) }
             }.font(Theme.meta).foregroundStyle(Theme.ink2).padding(.horizontal,24).padding(.top,16).frame(height:56)
             Theme.line.frame(height:1)
+            ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment:.leading, spacing:14) {
                     if section != "Ask" { Text(section).font(Theme.title).padding(.bottom,12) }
@@ -127,7 +130,7 @@ struct LibraryWorkspace: View {
                         default:
                             ForEach(history) { turn in
                                 VStack(alignment:.leading,spacing:10) {
-                                    Text(turn.question).font(Theme.uiStrong)
+                                    userMessage(turn.question)
                                     Text(turn.answer).font(Theme.reading).textSelection(.enabled)
                                     if let meeting = turn.meeting { row(meeting) }
                                     if !turn.sources.isEmpty {
@@ -143,7 +146,7 @@ struct LibraryWorkspace: View {
                             if submitted.isEmpty { composer }
                             if busy || !response.isEmpty || !status.isEmpty {
                                 VStack(alignment:.leading,spacing:10) {
-                                    Text(submitted).font(Theme.uiStrong).textSelection(.enabled)
+                                    userMessage(submitted).id("currentQuestion")
                                     if busy && response.isEmpty { Text("Searching " + source.lowercased() + "…").font(Theme.meta).foregroundStyle(Theme.ink2) }
                                     if !status.isEmpty { Text(status).font(Theme.meta) }
                                     if !response.isEmpty {
@@ -160,17 +163,14 @@ struct LibraryWorkspace: View {
                                             }
                                         }
                                     }
-                                    if busy || !response.isEmpty || !status.isEmpty {
-                                        if !busy { Button("New chat") { withAnimation(Theme.snappy) { history.removeAll(); linkedAnswer = nil; submitted = ""; question = ""; response = ""; status = ""; evidence = [] } }.buttonStyle(.link) }
-                                    }
+
                                 }
                                 .padding(.horizontal,12)
                                 .frame(maxWidth:560,alignment:.leading)
                                 .frame(maxWidth:.infinity)
                                 .transition(Theme.pageTransition)
                             }
-                            if !submitted.isEmpty { composer }
-                            Group {
+                            if submitted.isEmpty {
                             agenda.padding(.top,26)
                             if !entries.isEmpty {
                                 HStack { Text("Recent meetings").font(Theme.heading); Spacer() }.padding(.top,18)
@@ -184,6 +184,12 @@ struct LibraryWorkspace: View {
                     .padding(.horizontal,32).padding(.top,40).padding(.bottom,32)
                     .frame(maxWidth:.infinity)
                 }.animation(Theme.navigationSpring,value:section)
+                .onChange(of:history.count) { if !submitted.isEmpty { reader.scrollTo("currentQuestion",anchor:.top) } }
+            }
+            if section == "Ask" && !submitted.isEmpty {
+                Divider()
+                composer.padding(.horizontal,24).padding(.bottom,12)
+            }
         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Theme.canvas)
         .animation(Theme.snappy,value:response.isEmpty)
         .animation(Theme.snappy,value:sourcesOpen)
@@ -228,6 +234,12 @@ struct LibraryWorkspace: View {
     }
 
     @State private var inspectorID: String?
+    private func userMessage(_ text: String) -> some View {
+        Text(text).font(Theme.uiStrong).textSelection(.enabled)
+            .padding(.horizontal,12).padding(.vertical,8)
+            .background(Theme.raised,in:RoundedRectangle(cornerRadius:12))
+            .frame(maxWidth:.infinity,alignment:.trailing)
+    }
     private var composer: some View {
         VStack(alignment:.leading,spacing:14) {
             if submitted.isEmpty { HStack(spacing:8) { OatMark(size:22); Text("Ask OpenOats").font(Theme.heading) }.frame(maxWidth:.infinity) }
@@ -354,12 +366,18 @@ struct LibraryWorkspace: View {
             "User: " + $0.question.prefix(220) + "\nAssistant: " + $0.answer.prefix(420)
         }.joined(separator:"\n")
         let contextualPrompt = context.isEmpty ? prompt : "Earlier conversation:\n" + context + "\nCurrent question: " + prompt
-        let previousTopic = history.last.map { $0.meeting?.title ?? $0.question } ?? ""
+        let previousTopic = history.last.flatMap { $0.meeting?.title ?? $0.sources.first?.0.title } ?? ""
         submitted = prompt
         question = ""
         sourcesOpen = false
         linkedAnswer = nil
         let words = prompt.lowercased().split { !$0.isLetter }.joined(separator:" ")
+        let helpQuestions = ["what can you do","how does this work","what is openoats","what is ask openoats"]
+        let ambiguousQuestions = ["what is this","what i this","whats this","what s this"]
+        if helpQuestions.contains(words) || (previousTopic.isEmpty && ambiguousQuestions.contains(words)) {
+            response = "This is Ask OpenOats. You can ask about a meeting, find a decision, or follow up on an action item. Try “What was my last meeting about?”"
+            status = ""; evidence = []; return
+        }
         if source == "Meetings", words.wholeMatch(of:/^(?:(?:hey|please) )?(?:(?:can|could) you (?:read|see|access|search)|do you have access to) (?:all )?(?:of )?(?:my|our|the) (?:meetings?|meeting notes|meeting transcripts|calls|transcripts)(?: please)?$/) != nil {
             let count = records.filter { !$0.lines.isEmpty }.count
             evidence = []
