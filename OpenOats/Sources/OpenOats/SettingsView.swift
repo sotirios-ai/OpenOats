@@ -1,29 +1,108 @@
 import OatsCore
 import SwiftUI
 
-/// Settings: General, AI, Advanced.
+enum PreferencePage: String, CaseIterable {
+    case general = "General", ai = "AI", connections = "Connections", advanced = "Advanced"
+
+    var icon: String {
+        switch self {
+        case .general: "slider.horizontal.3"
+        case .ai: "sparkles"
+        case .connections: "link"
+        case .advanced: "gearshape.2"
+        }
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
+    @Binding var page: PreferencePage
+
+    @Namespace private var tabs
+    var body: some View {
+        VStack(alignment:.leading, spacing:0) {
+            Text("Settings").font(Theme.title).padding(.horizontal,32).padding(.top,32).padding(.bottom,14)
+            HStack(spacing:18) {
+                ForEach(PreferencePage.allCases,id:\.self) { item in
+                    Button { withAnimation(Theme.navigationSpring) { page = item } } label: {
+                        Text(item.rawValue).padding(.vertical,10)
+                            .overlay(alignment:.bottom) { if page == item { if Theme.reduceMotion { Rectangle().fill(Theme.accent).frame(height:2) } else { Rectangle().fill(Theme.accent).frame(height:2).matchedGeometryEffect(id:"tab",in:tabs) } } }
+                    }.buttonStyle(.plain).foregroundStyle(page == item ? Theme.ink : Theme.ink3)
+                }
+            }.padding(.horizontal,32)
+            Divider()
+            ScrollView {
+                VStack(alignment:.leading,spacing:20) {
+                    switch page {
+                    case .general: GeneralTab(model: model)
+                    case .ai: AITab(model: model)
+                    case .connections: WorkspaceConnections()
+                    case .advanced: AdvancedTab(model: model)
+                    }
+                }.frame(maxWidth:640, alignment: .leading).padding(32).frame(maxWidth:.infinity,alignment:.leading)
+            }.id(page).transition(Theme.pageTransition).background(Theme.canvas)
+        }
+        .foregroundStyle(Theme.ink).tint(Theme.accent)
+        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).background(Theme.canvas)
+        .accessibilityIdentifier("settings.tabView")
+    }
+}
+
+private struct PreferenceGroup<Content: View, Header: View, Footer: View>: View {
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let header: () -> Header
+    @ViewBuilder let footer: () -> Footer
 
     var body: some View {
-        TabView {
-            GeneralTab(model: model).tabItem { Label("General", systemImage: "gearshape") }
-            AITab(model: model).tabItem { Label("AI", systemImage: "sparkles") }
-            AdvancedTab(model: model).tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }
+        VStack(alignment: .leading, spacing: 10) {
+            header().font(Theme.uiStrong).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 12, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14).background(Theme.sidebar, in: RoundedRectangle(cornerRadius: 8))
+            footer().font(Theme.meta).foregroundStyle(Theme.ink2)
         }
-        .accessibilityIdentifier("settings.tabView")
-        .frame(width: 540, height: 480)
+    }
+}
+
+private extension PreferenceGroup where Header == Text, Footer == EmptyView {
+    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.init(content: content, header: { Text(title) }, footer: { EmptyView() })
     }
 }
 
 struct GeneralTab: View {
     @ObservedObject var model: SettingsModel
 
+    @AppStorage("appearance.sync") private var syncAppearance = true
+    @AppStorage("appearance.dark") private var darkAppearance = false
+
     var body: some View {
-        Form {
+        VStack(alignment: .leading, spacing: 18) {
+            LabeledContent("Appearance") {
+                HStack(spacing: 4) {
+                    ForEach(["Light", "Dark", "System"], id: \.self) { mode in
+                        let selected = mode == (syncAppearance ? "System" : darkAppearance ? "Dark" : "Light")
+                        Button {
+                            if mode != "System" { darkAppearance = mode == "Dark" }
+                            syncAppearance = mode == "System"
+                        } label: {
+                            Label(mode, systemImage: mode == "Light" ? "sun.max" : mode == "Dark" ? "moon" : "desktopcomputer")
+                                .padding(.horizontal,10).padding(.vertical, 6)
+                                .foregroundStyle(selected ? Theme.ink : Theme.ink2)
+                                .background(selected ? Theme.accent.opacity(0.18) : .clear,
+                                            in: RoundedRectangle(cornerRadius: Theme.r1))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
+            .onChange(of: syncAppearance) { AppAppearance.apply() }
+            .onChange(of: darkAppearance) { AppAppearance.apply() }
             LabeledContent("Notes folder") {
                 HStack {
-                    Text(model.settings.notesFolder.path(percentEncoded: false)).lineLimit(1).truncationMode(.middle)
+                    Text(model.settings.notesFolder.lastPathComponent).lineLimit(1).help(model.settings.notesFolder.path(percentEncoded:false))
                     Button("Choose…", action: model.chooseNotesFolder)
                 }
             }
@@ -40,7 +119,7 @@ struct GeneralTab: View {
                     if model.hotkey != nil, !model.recordingHotkey { Button("Turn Off") { model.hotkey = nil } }
                 }
             }
-            Section {
+            PreferenceGroup {
                 Toggle("Ask to record when a call starts", isOn: $model.settings.askToRecordCalls)
                     .accessibilityIdentifier("settings.askToRecordCalls")
                 ForEach(model.settings.ignoredCallApps, id: \.self) { id in
@@ -53,7 +132,7 @@ struct GeneralTab: View {
                     + "A recording started from the prompt stops when the call ends.")
                     .foregroundStyle(.secondary)
             }
-            Section {
+            PreferenceGroup {
                 Toggle("Name Meetings after calendar events", isOn: model.calendarTitles)
                     .accessibilityIdentifier("settings.titleFromCalendar")
                 if model.calendarDenied {
@@ -66,14 +145,13 @@ struct GeneralTab: View {
                     + "or a call link. Your calendar is read on this Mac and isn't sent anywhere.")
                     .foregroundStyle(.secondary)
             }
-            Section {
+            PreferenceGroup {
                 TextEditor(text: $model.vocabulary).font(.body).frame(height: 110)
             } header: { Text("Vocabulary") } footer: {
                 Text("Names and terms, one per line. They fix misheard words in the Transcript when a Notes backend is set.")
                     .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
         .onAppear(perform: model.refreshCalendarAccess)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.refreshCalendarAccess() }
     }
@@ -83,7 +161,7 @@ struct AITab: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
-        Form {
+        VStack(alignment: .leading, spacing: 18) {
             BackendSection(
                 title: "Notes backend", offName: "None", presets: Preset<NotesBackendType>.all,
                 footer: "None: the Meeting file has the Transcript only. A cloud Preset sends the Transcript to its server.",
@@ -100,7 +178,6 @@ struct AITab: View {
             )
             .accessibilityIdentifier("settings.transcriptionBackend")
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -114,7 +191,7 @@ struct BackendSection<Kind: Codable & Sendable & Hashable>: View {
     let test: () -> Void
 
     var body: some View {
-        Section {
+        PreferenceGroup {
             Picker("Backend", selection: $choice) {
                 Text(offName).tag("")
                 ForEach(presets, id: \.name) { Text($0.name).tag($0.name) }
@@ -162,13 +239,12 @@ struct AdvancedTab: View {
     @ObservedObject var model: SettingsModel
 
     var body: some View {
-        Form {
-            Section("Notes prompt") {
+        VStack(alignment: .leading, spacing: 18) {
+            PreferenceGroup("Notes prompt") {
                 TextEditor(text: model.notesPrompt).font(.body.monospaced()).frame(minHeight: 240)
                 Button("Reset to Default") { model.settings.notesPrompt = nil }.disabled(model.settings.notesPrompt == nil)
             }
             Toggle("Delete audio after Processing", isOn: $model.settings.deleteAudioAfterProcessing)
         }
-        .formStyle(.grouped)
     }
 }

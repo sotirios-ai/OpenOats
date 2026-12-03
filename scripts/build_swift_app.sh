@@ -118,6 +118,8 @@ else
   echo "Warning: no SPM resource bundles found under $SWIFT_DIR/.build"
 fi
 
+bash scripts/package_workspace_mcp.sh "$APP_DIR"
+
 # Add PkgInfo
 echo -n "APPL????" > "$APP_DIR/Contents/PkgInfo"
 

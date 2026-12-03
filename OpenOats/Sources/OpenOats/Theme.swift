@@ -3,18 +3,28 @@ import SwiftUI
 
 /// Design tokens for the main UI (notes/design.md in the work folder): colours, type, spacing, radii, elevation, motion.
 enum Theme {
-    // MARK: Colour. HSL per mode; Increase Contrast darkens (light) or brightens (dark) quiet text and lines.
-    static let canvas = tone((40, 33, 98.5), (30, 8, 10))
-    static let sidebar = tone((38, 24, 95), (30, 7, 13))
-    static let raised = tone((38, 20, 91), (30, 6, 18))
-    static let line = tone((36, 14, 86), (30, 6, 22), hc: ((30, 8, 60), (30, 6, 55)))
-    static let ink = tone((30, 12, 12), (36, 20, 93))
-    static let ink2 = tone((30, 7, 34), (34, 8, 72), hc: ((30, 10, 20), (34, 10, 86)))
-    static let ink3 = tone((30, 6, 39), (32, 6, 60), hc: ((30, 8, 26), (32, 8, 80)))
-    /// Moss: selection, primary actions, You, Processing, the meters.
-    static let accent = tone((152, 40, 28), (150, 42, 62), hc: ((152, 50, 20), (150, 50, 74)))
-    /// Text and glyphs on an `accent` or `recording` fill.
-    static let onFill = tone((0, 0, 100), (30, 8, 10))
+    // Notion Calendar's page, wash, type and separator roles (cron-web 1.144).
+    static let canvas = adaptive(0xffffff,0x191919)
+    static let sidebar = adaptive(0xf8f8f7,0x202020)
+    static let raised = adaptive(0x000000,0xffffff,0.06,0.095)
+    static let line = adaptive(0x544831,0xffffff,0.08,0.055)
+    static let ink = adaptive(0x32302c,0xffffff,1,0.81)
+    static let ink2 = adaptive(0x787774,0xffffff,1,0.445)
+    static let ink3 = adaptive(0x464440,0xffffff,0.55,0.42)
+    static let accent = adaptive(0x2383e2,0x529cca)
+    static let today = adaptive(0xf04842,0xf15550)
+    static let onFill = Color.white
+
+    private static func adaptive(_ light:Int,_ dark:Int,_ lightAlpha:CGFloat = 1,_ darkAlpha:CGFloat = 1) -> Color {
+        Color(nsColor:NSColor(name:nil) { appearance in
+            let match = appearance.bestMatch(from:[.aqua,.darkAqua,.accessibilityHighContrastAqua,.accessibilityHighContrastDarkAqua])
+            let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
+            let highContrast = match == .accessibilityHighContrastDarkAqua || match == .accessibilityHighContrastAqua
+            let hex = isDark ? dark : light
+            let alpha = isDark ? darkAlpha : lightAlpha
+            return NSColor(srgbRed:CGFloat(hex >> 16)/255,green:CGFloat((hex >> 8) & 255)/255,blue:CGFloat(hex & 255)/255,alpha:highContrast ? min(1,alpha*1.6) : alpha)
+        })
+    }
     static let them = tone((222, 42, 42), (222, 75, 77), hc: ((222, 50, 32), (222, 80, 85)))
     static let recording = tone((4, 72, 42), (4, 85, 70), hc: ((4, 80, 34), (4, 90, 78)))
     static let attention = tone((30, 90, 30), (38, 90, 62), hc: ((30, 95, 24), (38, 95, 72)))
@@ -49,16 +59,16 @@ enum Theme {
     static let ui = Font.system(size: 13)
     static let uiStrong = Font.system(size: 13, weight: .semibold)
     static let reading = Font.system(size: 15)
-    static let heading = Font.system(size: 17, weight: .semibold, design: .serif)
-    static let display = Font.system(size: 22, weight: .semibold, design: .serif)
-    static let title = Font.system(size: 28, weight: .semibold, design: .serif)
+    static let heading = Font.system(size: 17, weight: .semibold, design: .default)
+    static let display = Font.system(size: 22, weight: .semibold, design: .default)
+    static let title = Font.system(size: 28, weight: .semibold, design: .default)
     static let clock = Font.system(size: 28, weight: .medium, design: .rounded).monospacedDigit()
     static let mono = Font.system(size: 11, design: .monospaced)
 
     // MARK: Space 4 · 8 · 12 · 16 · 24 · 32 · 48 · 64. Radii 6 · 10 · 14 (continuous).
     static let s1: CGFloat = 4, s2: CGFloat = 8, s3: CGFloat = 12, s4: CGFloat = 16
     static let s5: CGFloat = 24, s6: CGFloat = 32, s7: CGFloat = 48, s8: CGFloat = 64
-    static let r1: CGFloat = 6, r2: CGFloat = 10, r3: CGFloat = 14
+    static let r1: CGFloat = 4, r2: CGFloat = 8, r3: CGFloat = 12
     /// The reading measure of a Meeting file (about 70 characters at 15 pt).
     static let measure: CGFloat = 640
 
@@ -66,6 +76,13 @@ enum Theme {
     static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     /// Selection, hover-sized changes, buttons.
     static var snappy: Animation { reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.28, dampingFraction: 0.86) }
+    static var navigationSpring: Animation {
+        reduceMotion ? .easeOut(duration:0.11) : .spring(duration:0.22,bounce:0)
+    }
+    static var pageTransition: AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return .asymmetric(insertion:.opacity.combined(with:.offset(y:4)),removal:.opacity)
+    }
     /// Layout: list insertion, state changes, panel sections.
     static var gentle: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.88) }
     /// Confirmation: a check landing, Start/Stop.
@@ -148,5 +165,16 @@ struct QuietButtonStyle: ButtonStyle {
                 .onHover { hover = $0 && enabled }
                 .animation(Theme.fade, value: hover)
         }
+    }
+}
+
+struct CompactPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.78 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .animation(.easeOut(duration:configuration.isPressed ? 0.08 : 0.15),value:configuration.isPressed)
     }
 }

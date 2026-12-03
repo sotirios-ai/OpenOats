@@ -1,3 +1,13 @@
+# OpenOats V2
+
+A native macOS meeting workspace with a calendar, searchable meeting notes, people, action items, and on-device questions and answers. This is an independently maintained fork of [OpenOats](https://github.com/yazinsai/OpenOats), distributed under its [MIT license](LICENSE).
+
+The default branch contains the V2 source. The local development build script uses an installed upstream OpenOats 2.2.0 app for its bundled frameworks and helper. On an Apple silicon Mac with the macOS 26 SDK and npm installed, run `bash scripts/build_local_app.sh`. The app is written to `dist/OpenOats.app`.
+
+## Upstream project documentation
+
+The downloads, releases, and sponsorship information below refer to the original project.
+
 <p align="center">
   <img src="OpenOats/Sources/OpenOats/Assets/AppIcon.png" width="88" alt="" />
 </p>

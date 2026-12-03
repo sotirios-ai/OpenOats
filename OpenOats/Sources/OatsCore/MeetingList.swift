@@ -12,6 +12,7 @@ public struct MeetingEntry: Identifiable, Sendable, Equatable {
     public var state: State
     public var folder: MeetingFolder?
     public var meetingFile: URL?
+    public var typeID: String?
 
     /// Mic, System or mixed track files kept in the Meeting folder.
     public var audioFiles: [URL] { folder.map { f in Track.allCases.flatMap { f.trackFiles($0) } } ?? [] }
@@ -37,17 +38,17 @@ extension MeetingStore {
                 id: folder.id, title: file.flatMap { MeetingFileHeader(url: $0)?.title } ?? status.title
                     ?? MeetingFileWriter.fallbackTitle(status.startedAt),
                 date: status.startedAt, duration: status.length,
-                state: state, folder: folder, meetingFile: file)
+                state: state, folder: folder, meetingFile: file, typeID: file.flatMap(Library.typeID))
         }
         let owned = Set(entries.compactMap { $0.meetingFile?.resolvingSymlinksInPath().path })
-        let files = (try? FileManager.default.contentsOfDirectory(at: notesFolder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        for url in files where url.pathExtension == "md" && !owned.contains(url.resolvingSymlinksInPath().path) {
+        let files = Library.contents(notesFolder).files
+        for url in files where !owned.contains(url.resolvingSymlinksInPath().path) {
             guard let header = MeetingFileHeader(url: url) else { continue }
             let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             entries.append(MeetingEntry(
                 id: url.path, title: header.title ?? url.deletingPathExtension().lastPathComponent,
                 date: header.date ?? mtime ?? .distantPast, duration: header.minutes.map { Double($0) * 60 },
-                state: .done, meetingFile: url))
+                state: .done, meetingFile: url, typeID: header.typeID))
         }
         return entries.sorted { $0.date > $1.date }
     }
@@ -127,6 +128,7 @@ public enum Frontmatter {
 struct MeetingFileHeader {
     var title: String?
     var date: Date?
+    var typeID: String?
     var minutes: Int?
 
     init?(url: URL) {
@@ -139,6 +141,7 @@ struct MeetingFileHeader {
             return
         }
         guard fields["schema"]?.hasPrefix("openoats/") == true else { return nil }
+        typeID = fields["meeting_type"].map(Self.unquote)
         title = fields["title"].map(Self.unquote)
         date = fields["date"].flatMap { ISO8601DateFormatter().date(from: $0) }
         minutes = fields["duration"].flatMap { Int($0) }

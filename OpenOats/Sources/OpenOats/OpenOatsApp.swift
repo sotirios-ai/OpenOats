@@ -25,10 +25,14 @@ struct OpenOatsApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1100, height: 760)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { AppActions.openSettings() }.keyboardShortcut(",", modifiers: .command)
+            }
+        }
         Window("Welcome to OpenOats", id: OnboardingView.windowID) { OnboardingView(model: .shared) }
             .windowStyle(.hiddenTitleBar)
             .windowResizability(.contentSize)
-        Settings { SettingsView(model: .shared) }
     }
 }
 
@@ -44,7 +48,6 @@ enum AppActions {
 struct MenuBarLabel: View {
     let recording: Bool
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Image(nsImage: Self.icon(recording: recording))
@@ -54,9 +57,10 @@ struct MenuBarLabel: View {
                     Dock.show()
                     openWindow(id: AppActions.mainWindowID)
                 }
-                AppActions.openSettings = { [openSettings] in
+                AppActions.openSettings = { [openWindow] in
                     Dock.show()
-                    openSettings()
+                    AppModel.shared.settingsDestination = "General"
+                    openWindow(id: AppActions.mainWindowID)
                 }
                 if !AppModel.shared.onboarded {
                     Dock.show()
@@ -93,6 +97,7 @@ extension MenuBarLabel {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     /// Before any `openoats://start`: recovery must not close a Meeting that is being recorded.
     @MainActor func applicationWillFinishLaunching(_ notification: Notification) {
+        AppAppearance.apply()
         signal(SIGPIPE, SIG_IGN) // writing keys to a Processing child that already exited
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
@@ -140,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         let meeting = response.notification.request.content.userInfo["meeting"] as? String
         await MainActor.run {
-            if let meeting { AppModel.shared.selection = meeting }
+            if let meeting { AppModel.shared.requestedMeeting = meeting }
             AppActions.openMainWindow()
         }
     }
@@ -209,5 +214,16 @@ enum Dock {
         let open = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
         let policy: NSApplication.ActivationPolicy = open ? .regular : .accessory
         if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
+    }
+}
+
+
+@MainActor
+enum AppAppearance {
+    static func apply() {
+        let defaults = UserDefaults.standard
+        defaults.register(defaults: ["appearance.sync": true, "appearance.dark": false])
+        NSApp.appearance = defaults.bool(forKey: "appearance.sync") ? nil :
+            NSAppearance(named: defaults.bool(forKey: "appearance.dark") ? .darkAqua : .aqua)
     }
 }

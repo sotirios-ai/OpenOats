@@ -124,7 +124,7 @@ public enum NotesWriter {
     }
 
     /// Summarises `text` in one call if it fits, else part by part and then combines the partial notes.
-    static func write(_ text: String, transcript: Bool, system: String, _ backend: any NotesBackend, depth: Int = 0) async throws -> String {
+    public static func write(_ text: String, transcript: Bool, system: String, _ backend: any NotesBackend, depth: Int = 0) async throws -> String {
         let what = transcript ? "the meeting transcript" : "notes from consecutive parts of one meeting"
         let pieces = depth < 3 ? chunks(text, maxChars: budget(system, backend)) : [text]
         guard pieces.count > 1 else {

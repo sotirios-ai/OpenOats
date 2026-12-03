@@ -28,3 +28,6 @@ docs/superpowers/
 # Demo knowledge bases
 demo-kb/
 demo-kb-investor/
+
+.build-v2/
+scripts/workspace-mcp/node_modules/

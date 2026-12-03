@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
     /// Free bytes once the Recorder warns about disk space, until the recording ends.
     @Published private(set) var lowDiskSpace: Int64?
     /// The Meeting selected in the window (a notification click selects its Meeting).
+    @Published var settingsDestination: String?
+    @Published var requestedMeeting: MeetingEntry.ID?
     @Published var selection: MeetingEntry.ID?
     /// Onboarding's status line for the background `oats download` of the on-device model.
     @Published private(set) var modelDownload: String?
@@ -189,6 +191,7 @@ final class AppModel: ObservableObject {
         }
         let folder = try store.importAudio([url], language: settings.load().meetingLanguage)
         enqueue(folder)
+        requestedMeeting = folder.id
         selection = folder.id
     }
 
@@ -219,7 +222,14 @@ final class AppModel: ObservableObject {
 
     /// The queue's runner: an `oats process` child with the API keys on stdin. Returns when it exits.
     private func runChild(_ folder: MeetingFolder) async {
-        let process = Self.oatsChild("process", folder.id)
+        let previous = (try? folder.readStatus().meetingFile).map(URL.init(fileURLWithPath:))
+        let destination = previous?.deletingLastPathComponent() ?? settings.load().notesFolder
+        let savedType = folder.url.appendingPathComponent("library-type.json")
+        if let id = previous.flatMap(Library.typeID) {
+            do { try JSONEncoder().encode(id).write(to: savedType, options: .atomic) }
+            catch { fail(folder, error.localizedDescription); return }
+        }
+        let process = Self.oatsChild("process", folder.id, "--notes-folder", destination.path)
         let input = Pipe()
         process.standardInput = input
         processingID = folder.id
@@ -239,8 +249,46 @@ final class AppModel: ObservableObject {
         child = nil
         processingID = nil
         guard !quitting else { return }
-        if let launchError { fail(folder, "Couldn't start Processing: \(launchError.localizedDescription)") } else { finished(folder) }
+        if let launchError { fail(folder, "Couldn't start Processing: \(launchError.localizedDescription)") } else {
+            do { try await applyLibraryType(folder, savedType: savedType) }
+            catch { Notifier.post("Meeting type could not be saved", error.localizedDescription, meeting: folder.id) }
+            finished(folder)
+        }
         refreshQueue()
+    }
+
+    private func applyLibraryType(_ folder: MeetingFolder, savedType: URL) async throws {
+        guard let path = try folder.readStatus().meetingFile else { return }
+        let file = URL(fileURLWithPath: path)
+        guard Library.typeID(file) == nil else { return }
+        var id: String?
+        if FileManager.default.fileExists(atPath: savedType.path) {
+            id = try JSONDecoder().decode(String.self, from: Data(contentsOf: savedType))
+        } else {
+            try await assignLibraryType(file: file, folder: folder)
+            return
+        }
+        if let id, try folder.readStatus().meetingFile == path, Library.typeID(file) == nil {
+            try Library.setType(id, file: file, folder: folder)
+        }
+    }
+
+    func assignLibraryType(file: URL, folder: MeetingFolder?) async throws {
+        guard settings.defaults.bool(forKey: "autoType") else { return }
+        let options = settings.libraryTypes
+        let previous = Library.typeID(file)
+        guard previous != "", !options.contains(where: { $0.id == previous }) else { return }
+        let markdown = try String(contentsOf: file, encoding: .utf8)
+        let body = Frontmatter.body(markdown)
+        let notes = body.range(of: "(?m)^## Transcript[^\\n]*$", options: [.regularExpression, .caseInsensitive])
+            .map { String(body[..<$0.lowerBound]) } ?? body
+        guard let id = try await MeetingClassifier.classify(String(notes.prefix(5000)), options: options,
+                backend: settings.notesBackend(settings.load().notes)) else { return }
+        try Task.checkCancellation()
+        guard settings.defaults.bool(forKey: "autoType"), settings.libraryTypes.contains(where: { $0.id == id }),
+              Library.typeID(file) == previous, FileManager.default.fileExists(atPath: file.path) else { return }
+        if let folder, try folder.readStatus().meetingFile != file.path { return }
+        try Library.setType(id, file: file, folder: folder)
     }
 
     /// An `oats` child at background priority that exits with the app.
@@ -248,7 +296,7 @@ final class AppModel: ObservableObject {
         let process = Process()
         process.executableURL = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("oats")
         process.arguments = arguments
-        process.environment = ProcessInfo.processInfo.environment.merging(["OATS_APP_CHILD": "1"]) { $1 }
+        process.environment = ProcessInfo.processInfo.environment.merging(["OATS_APP_CHILD": "1", "OATS_DEFAULTS_SUITE": SettingsStore.domain, "OATS_MEETINGS_DIR": AppModel.shared.store.root.path]) { $1 }
         process.qualityOfService = .background
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
