@@ -359,6 +359,15 @@ struct LibraryWorkspace: View {
         question = ""
         sourcesOpen = false
         linkedAnswer = nil
+        let words = prompt.lowercased().split { !$0.isLetter }.joined(separator:" ")
+        if source == "Meetings", words.wholeMatch(of:/^(?:(?:hey|please) )?(?:(?:can|could) you (?:read|see|access|search)|do you have access to) (?:all )?(?:of )?(?:my|our|the) (?:meetings?|meeting notes|meeting transcripts|calls|transcripts)(?: please)?$/) != nil {
+            let count = records.filter { !$0.lines.isEmpty }.count
+            evidence = []
+            status = ""
+            response = count == 0 ? "I don’t see any readable meeting notes in your OpenOats library yet." :
+                "Yes. I can read notes from " + String(count) + (count == 1 ? " meeting" : " meetings") + " in your OpenOats library. Try asking what your last meeting was about."
+            return
+        }
         if source == "Meetings", let intent = RecentMeetingQuery.intent(prompt) {
             evidence = []; status = ""
             if let meeting = entries.filter({ !$0.isBusy && $0.date <= Date.now }).max(by:{ $0.date < $1.date }) {
