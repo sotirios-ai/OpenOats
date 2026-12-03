@@ -2,7 +2,7 @@ import FoundationModels
 import SwiftUI
 
 enum WorkspaceService: String, CaseIterable, Identifiable, Sendable {
-    case drive = "Drive", docs = "Docs", notion = "Notion"
+    case drive = "Drive", docs = "Docs"
     var id: String { rawValue }
     var key: String { "workspace.enabled." + rawValue }
     var enabled: Bool { UserDefaults.standard.bool(forKey: key) }
@@ -128,7 +128,7 @@ struct WorkspaceConnections: View {
             ForEach(WorkspaceService.allCases) { service in
                 Divider()
                 HStack {
-                    Text(service == .notion ? "Notion" : "Google " + service.rawValue)
+                    Text("Google " + service.rawValue)
                     Spacer()
                     if pending == service { ProgressView().controlSize(.small) }
                     Button(enabled.contains(service) ? "Disconnect" : "Connect") {
@@ -151,7 +151,7 @@ struct WorkspaceConnections: View {
                                 } catch { status = error.localizedDescription }
                             }
                         }
-                    }.disabled(pending != nil || (!enabled.contains(service) && service != .notion && googleConfig.isEmpty))
+                    }.disabled(pending != nil || (!enabled.contains(service) && googleConfig.isEmpty))
                 }
             }
             Text(status).font(Theme.meta).textSelection(.enabled)
