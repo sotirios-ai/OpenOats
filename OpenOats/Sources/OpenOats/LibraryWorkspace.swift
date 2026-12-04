@@ -322,6 +322,7 @@ struct LibraryWorkspace: View {
                             }
                             if !inConversation {
                                 agenda.padding(.top,26)
+                                WeeklyMeetingHours(entries: entries).padding(.top, 8)
                                 previousMeetings.padding(.top, 18)
                         }
                         }
