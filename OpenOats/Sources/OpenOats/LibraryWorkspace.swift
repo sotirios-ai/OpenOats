@@ -148,7 +148,82 @@ struct LibraryWorkspace: View {
     @FocusState private var composing: Bool
     @State private var choosingSource = false
     @State private var index: PassageSearch?
-    private var people: [String] { Set(records.flatMap(\.people)).sorted() }
+    @State private var directory: [DirectoryPerson] = []
+    @State private var peopleQuery = ""
+
+    private struct DirectoryPerson: Identifiable {
+        let id: String
+        let name: String
+        let meetings: [MeetingEntry]
+
+        static func group(_ records: [IndexedMeeting]) -> [Self] {
+            var meetings: [String: [MeetingEntry]] = [:]
+            var labels: [String: String] = [:]
+            for record in records.sorted(by: { $0.entry.date > $1.entry.date }) {
+                var seen = Set<String>()
+                for name in record.people.sorted() {
+                    let clean = name.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                    let key = clean.lowercased()
+                    guard !key.isEmpty else { continue }
+                    if seen.insert(key).inserted { meetings[key, default: []].append(record.entry) }
+                    if labels[key] == nil || labels[key] == key { labels[key] = clean }
+                }
+            }
+            return meetings.map { key, entries in
+                let label = labels[key] ?? key
+                let name = label == key && !key.contains("@") ? label.capitalized : label
+                return Self(id: key, name: name, meetings: entries)
+            }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
+    }
+
+    private var peopleDirectory: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.ink2)
+                TextField("Find a person", text: $peopleQuery).textFieldStyle(.plain)
+                if !peopleQuery.isEmpty {
+                    Button { peopleQuery = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).accessibilityLabel("Clear search")
+                }
+            }.padding(9).background(Theme.raised, in: RoundedRectangle(cornerRadius: 8))
+            enablePhotos
+            let filtered = directory.filter { peopleQuery.isEmpty || $0.name.localizedCaseInsensitiveContains(peopleQuery) }
+            if filtered.isEmpty { Text("No matching people").font(Theme.ui).foregroundStyle(Theme.ink2) }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(filtered) { item in
+                    let expanded = person == item.id
+                    Button { withAnimation(Theme.snappy) { person = expanded ? "" : item.id } } label: {
+                        HStack(spacing: 10) {
+                            ParticipantAvatar(identity: item.id, label: item.name, size: 30, enabled: photosAllowed)
+                            Text(item.name).font(Theme.uiStrong)
+                            Spacer()
+                            Text(item.meetings.count == 1 ? "1 meeting" : "\(item.meetings.count) meetings")
+                                .font(Theme.meta).foregroundStyle(Theme.ink2)
+                            Image(systemName: expanded ? "chevron.down" : "chevron.right").font(Theme.caption)
+                        }.padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                    if expanded {
+                        VStack(spacing: 0) {
+                            ForEach(item.meetings) { entry in
+                                Button { openMeeting(entry) } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(entry.date.formatted(date: .abbreviated, time: .shortened)).font(Theme.uiStrong)
+                                            Text(entry.title).font(Theme.meta).foregroundStyle(Theme.ink2)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right").font(Theme.caption)
+                                    }.padding(.horizontal, 12).padding(.vertical, 7).contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                            }
+                        }.background(Theme.sidebar, in: RoundedRectangle(cornerRadius: 8)).padding(.leading, 50).padding(.bottom, 6)
+                    }
+                    Divider()
+                }
+            }
+        }.frame(maxWidth: 620, alignment: .leading)
+    }
     var body: some View {
         VStack(alignment:.leading, spacing:0) {
             HStack(spacing:7) {
@@ -175,27 +250,12 @@ struct LibraryWorkspace: View {
                         case "People":
                             if loading {
                                 ProgressView("Loading people…").controlSize(.small)
-                            } else if people.isEmpty {
+                            } else if directory.isEmpty {
                                 Label("No participants found in your meeting notes.", systemImage: "person.2")
                                     .foregroundStyle(Theme.ink2)
                                 if !calendarAllowed { connectCalendar }
                             } else {
-                                enablePhotos
-                                ForEach(people, id: \.self) { name in
-                                    let meetings = records.filter { $0.people.contains(name) }
-                                    DisclosureGroup(isExpanded: Binding(get: { person == name }, set: { person = $0 ? name : "" })) {
-                                        ForEach(meetings) { row($0.entry) }
-                                    } label: {
-                                        HStack(spacing: 10) {
-                                            ParticipantAvatar(identity: name, label: name, size: 30, enabled: photosAllowed)
-                                            Text(name).font(Theme.uiStrong)
-                                            Spacer()
-                                            Text(meetings.count == 1 ? "1 meeting" : "\(meetings.count) meetings")
-                                                .font(Theme.meta).foregroundStyle(Theme.ink2)
-                                        }.padding(.vertical, 4)
-                                    }
-                                    Divider()
-                                }
+                                peopleDirectory
                             }
                         case "Meeting prep":
                             meetingPrep
@@ -296,7 +356,8 @@ struct LibraryWorkspace: View {
             guard !Task.isCancelled else { return }
             index = search
             records = loaded
-            if !people.contains(person) { person = "" }
+            directory = DirectoryPerson.group(loaded)
+            if !directory.contains(where: { $0.id == person }) { person = "" }
             loading = false
         }
         .onChange(of:section) { inspectorID = nil }
