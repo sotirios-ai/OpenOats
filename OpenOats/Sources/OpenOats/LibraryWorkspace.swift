@@ -295,27 +295,98 @@ struct LibraryWorkspace: View {
         .onChange(of:upcoming.map(\.id)) { if let inspectorID, !upcoming.contains(where:{ $0.id == inspectorID }) { self.inspectorID = nil } }
         .inspector(isPresented:Binding(get:{ inspectorID != nil && section == "Ask" },set:{ if !$0 { inspectorID = nil } })) {
             if let event = upcoming.first(where:{ $0.id == inspectorID }) {
-                ScrollView {
-                    VStack(alignment:.leading,spacing:16) {
-                        HStack {
-                            Circle().fill(event.calendarColor).frame(width:8,height:8)
-                            Text(event.calendarName).font(Theme.meta)
-                            Spacer()
-                            Button { inspectorID = nil } label: { Image(systemName:"xmark") }.buttonStyle(.plain).accessibilityLabel("Close event details")
-                        }
-                        Text(event.title).font(Theme.display)
-                        Text(event.startDate.formatted(date:.abbreviated,time:.shortened) + " – " + event.endDate.formatted(date:Calendar.current.isDate(event.startDate,inSameDayAs:event.endDate) ? .omitted : .abbreviated,time:.shortened))
-                        if !event.addresses.isEmpty { Divider(); ForEach(event.addresses.sorted(),id:\.self) { Text($0).font(Theme.meta).textSelection(.enabled) } }
-                        if let url = event.joinURL { Link("Join meeting",destination:url) }
-                        Button("Open meeting prep") { eventID = event.id; inspectorID = nil; section = "Meeting prep" }
-                    }.frame(maxWidth:.infinity,alignment:.leading).padding(18)
-                }.inspectorColumnWidth(min:220,ideal:284,max:310)
+                eventDetails(event)
+                    .inspectorColumnWidth(min: 260, ideal: 320, max: 400)
             }
         }
         .onAppear { reloadCalendar() }
         .onReceive(NotificationCenter.default.publisher(for:.EKEventStoreChanged)) { _ in reloadCalendar() }
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in reloadCalendar() }
         .onReceive(Timer.publish(every:60,on:.main,in:.common).autoconnect()) { _ in reloadCalendar() }
+    }
+
+    private func eventDetails(_ event: LinkedEvent) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 7) {
+                    Circle().fill(event.calendarColor).frame(width: 7, height: 7)
+                    Text(event.calendarName).font(Theme.meta).lineLimit(1).truncationMode(.middle)
+                        .help(event.calendarName)
+                    Spacer()
+                    Button { inspectorID = nil } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 16))
+                            .frame(width: 32, height: 32).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Close event details")
+                }
+                .foregroundStyle(Theme.ink2)
+
+                Text(event.title).font(.system(size: 21, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 11) {
+                    VStack(spacing: 0) {
+                        Text(event.startDate, format: .dateTime.month(.abbreviated))
+                            .font(Theme.caption).textCase(.uppercase).foregroundStyle(Theme.ink2)
+                        Text(event.startDate, format: .dateTime.day())
+                            .font(.system(size: 18, weight: .semibold))
+                    }
+                    .frame(width: 44, height: 46)
+                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: 9))
+                    .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(event.startDate, format: .dateTime.weekday(.wide).month(.abbreviated).day().year())
+                            .font(Theme.uiStrong)
+                        Text(event.startDate.formatted(date: .omitted, time: .shortened) + " – " +
+                             event.endDate.formatted(date: Calendar.current.isDate(event.startDate, inSameDayAs: event.endDate) ? .omitted : .abbreviated, time: .shortened))
+                            .font(Theme.meta).foregroundStyle(Theme.ink2)
+                    }
+                }
+
+                VStack(spacing: 6) {
+                    if let url = event.joinURL {
+                        Link(destination: url) {
+                            Label("Join meeting", systemImage: "video")
+                                .font(Theme.uiStrong).frame(maxWidth: .infinity, minHeight: 34)
+                                .foregroundStyle(Theme.canvas)
+                                .background(Theme.ink, in: RoundedRectangle(cornerRadius: 8))
+                        }.buttonStyle(.plain)
+                    }
+                    Button {
+                        eventID = event.id
+                        inspectorID = nil
+                        section = "Meeting prep"
+                    } label: {
+                        Label("Open meeting prep", systemImage: "doc.text")
+                            .font(Theme.ui).frame(maxWidth: .infinity, minHeight: 32)
+                            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 8))
+                    }.buttonStyle(.plain)
+                }
+
+                if !event.addresses.isEmpty {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Text("Participants").font(Theme.uiStrong)
+                            Text(event.addresses.count.formatted()).font(Theme.meta).foregroundStyle(Theme.ink2)
+                        }
+                        ForEach(event.addresses.sorted(), id: \.self) { address in
+                            HStack(spacing: 9) {
+                                Text(String(address.prefix(1)).uppercased())
+                                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
+                                    .frame(width: 24, height: 24)
+                                    .background(Theme.raised, in: Circle()).accessibilityHidden(true)
+                                Text(address).font(Theme.meta).textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+            }
+            .foregroundStyle(Theme.ink)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(18)
+        }
+        .background(Theme.canvas)
     }
 
     @State private var showingOverview = false
