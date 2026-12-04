@@ -123,6 +123,7 @@ struct LibraryWorkspace: View {
     @Binding var section: String
     let openMeeting: (MeetingEntry) -> Void
     @State private var records: [IndexedMeeting] = []
+    @State private var reportIntervals: [DateInterval] = []
     @State private var upcoming: [LinkedEvent] = []
     @State private var calendarAllowed = CalendarTitles.allowed
     @State private var source = "Meetings"
@@ -322,7 +323,7 @@ struct LibraryWorkspace: View {
                             }
                             if !inConversation {
                                 agenda.padding(.top,26)
-                                WeeklyMeetingHours(entries: entries).padding(.top, 8)
+                                if calendarAllowed { WeeklyMeetingHours(intervals: reportIntervals).padding(.top, 8) }
                                 previousMeetings.padding(.top, 18)
                         }
                         }
@@ -698,11 +699,22 @@ struct LibraryWorkspace: View {
     }
     private func reloadCalendar() {
         calendarAllowed = CalendarTitles.allowed
-        guard calendarAllowed else { upcoming = []; return }
+        guard calendarAllowed else { upcoming = []; reportIntervals = []; return }
         let now = Date(), store = EKEventStore()
         let stop = Calendar.current.date(byAdding:.day,value:7,to:Calendar.current.startOfDay(for:now))!
-        upcoming = store.events(matching:store.predicateForEvents(withStart:now,end:stop,calendars:nil))
-            .compactMap(LinkedEvent.init).sorted { $0.startDate < $1.startDate }
+        let calendar = Calendar.current
+        guard let week = calendar.dateInterval(of: .weekOfYear, for: now),
+              let start = calendar.date(byAdding: .weekOfYear, value: -4, to: week.start),
+              let end = calendar.date(byAdding: .weekOfYear, value: 4, to: week.end) else { return }
+        let events = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil))
+            .compactMap(LinkedEvent.init)
+        var seen = Set<String>()
+        reportIntervals = events.compactMap { event in
+            guard event.joinURL != nil || event.hasGuests, event.endDate > event.startDate,
+                  seen.insert(event.id).inserted else { return nil }
+            return DateInterval(start: event.startDate, end: event.endDate)
+        }
+        upcoming = events.filter { $0.endDate > now && $0.startDate < stop }.sorted { $0.startDate < $1.startDate }
         if !upcoming.contains(where:{ $0.id == eventID }) { eventID = upcoming.first?.id ?? "" }
     }
     private func row(_ entry: MeetingEntry) -> some View {

@@ -3,37 +3,34 @@ import OatsCore
 import SwiftUI
 
 struct WeeklyMeetingHours: View {
-    let entries: [MeetingEntry]
+    let intervals: [DateInterval]
     @State private var selected: Date?
 
     struct Week: Identifiable {
         let start: Date
         var seconds: TimeInterval = 0
         var tracked = 0
-        var missing = 0
         var id: Date { start }
     }
 
-    static func weeks(_ entries: [MeetingEntry], now: Date, calendar: Calendar) -> [Week] {
+    static func weeks(_ intervals: [DateInterval], now: Date, calendar: Calendar) -> [Week] {
         guard let current = calendar.dateInterval(of: .weekOfYear, for: now)?.start else { return [] }
         var weeks = (-4...4).compactMap { offset in
             calendar.date(byAdding: .weekOfYear, value: offset, to: current).map { Week(start: $0) }
         }
-        let indices = Dictionary(uniqueKeysWithValues: weeks.indices.map { (weeks[$0].start, $0) })
-        for entry in entries where !entry.isBusy && entry.date <= now {
-            guard let start = calendar.dateInterval(of: .weekOfYear, for: entry.date)?.start, let i = indices[start] else { continue }
-            if let seconds = entry.duration, seconds.isFinite, seconds > 0 {
-                weeks[i].seconds += seconds
+        for i in weeks.indices {
+            guard let span = calendar.dateInterval(of: .weekOfYear, for: weeks[i].start) else { continue }
+            for event in intervals {
+                guard let overlap = span.intersection(with: event), overlap.duration > 0 else { continue }
+                weeks[i].seconds += overlap.duration
                 weeks[i].tracked += 1
-            } else {
-                weeks[i].missing += 1
             }
         }
         return weeks
     }
 
     var body: some View {
-        let weeks = Self.weeks(entries, now: .now, calendar: .current)
+        let weeks = Self.weeks(intervals, now: .now, calendar: .current)
         if weeks.count == 9 {
             let current = weeks[4]
             let week = weeks.first { $0.start == selected } ?? current
@@ -41,7 +38,7 @@ struct WeeklyMeetingHours: View {
                 HStack {
                     Text("Meeting hours").font(Theme.heading)
                     Spacer()
-                    Text("4 weeks before and after").font(Theme.meta).foregroundStyle(Theme.ink2)
+                    Text("Scheduled · Calendar").font(Theme.meta).foregroundStyle(Theme.ink2)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(Duration.seconds(week.seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
@@ -84,9 +81,8 @@ struct WeeklyMeetingHours: View {
                                         Rectangle().fill(Color.clear).contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
-                                    .disabled(bucket.start > current.start)
                                     .accessibilityLabel("Select week of " + bucket.start.formatted(date: .abbreviated, time: .omitted))
-                                    .help(bucket.start > current.start ? "Upcoming week" : bucket.start.formatted(date: .abbreviated, time: .omitted) + " · " +
+                                    .help(bucket.start.formatted(date: .abbreviated, time: .omitted) + " · " +
                                         Duration.seconds(bucket.seconds).formatted(.units(allowed: [.hours, .minutes])))
                                 }
                             }
@@ -96,12 +92,8 @@ struct WeeklyMeetingHours: View {
                     }
                 }
                 .frame(height: 110)
-                Text(week.tracked == 1 ? "1 meeting with a recorded duration" : "\(week.tracked) meetings with recorded durations")
+                Text(week.tracked == 1 ? "1 scheduled meeting" : "\(week.tracked) scheduled meetings")
                     .font(Theme.meta).foregroundStyle(Theme.ink2)
-                if week.missing > 0 {
-                    Text("\(week.missing) \(week.missing == 1 ? "meeting excluded" : "meetings excluded") because the duration is missing.")
-                        .font(Theme.meta).foregroundStyle(Theme.ink2)
-                }
             }.padding(16).background(Theme.sidebar, in: RoundedRectangle(cornerRadius: 10))
                 .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line).allowsHitTesting(false) }
         }
