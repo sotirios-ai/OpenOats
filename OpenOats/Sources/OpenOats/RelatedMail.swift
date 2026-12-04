@@ -10,6 +10,7 @@ struct LinkedEvent: Identifiable {
     let startDate: Date
     let endDate: Date
     let joinURL: URL?
+    let names: [String: String]
     let hasGuests: Bool
     let addresses: Set<String>
 
@@ -26,10 +27,18 @@ struct LinkedEvent: Identifiable {
         var people = event.attendees ?? []
         hasGuests = people.contains { !$0.isCurrentUser }
         if let organizer = event.organizer { people.append(organizer) }
-        addresses = Set(people.compactMap { person in
-            guard !person.isCurrentUser, let url = person.url as URL?, url.scheme?.lowercased() == "mailto" else { return nil }
-            return String(url.absoluteString.dropFirst(7)).removingPercentEncoding?.lowercased()
-        })
+        var emails = Set<String>()
+        var displayNames = [String: String]()
+        for person in people where !person.isCurrentUser {
+            guard let url = person.url as URL?, url.scheme?.lowercased() == "mailto",
+                  let email = String(url.absoluteString.dropFirst(7)).removingPercentEncoding?.lowercased() else { continue }
+            emails.insert(email)
+            if let name = person.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty, !name.contains("@") {
+                displayNames[email] = name
+            }
+        }
+        addresses = emails
+        names = displayNames
     }
 }
 
