@@ -1,3 +1,4 @@
+import Contacts
 import EventKit
 import FoundationModels
 import OatsCore
@@ -135,6 +136,7 @@ struct LibraryWorkspace: View {
     @State private var deliveredTurns = 0
     @State private var history: [Exchange] = []
     @State private var submitted = ""
+    @State private var photosAllowed = ParticipantPhoto.allowed
     @State private var person = ""
     @State private var eventID = ""
     @State private var linkedAnswer: MeetingEntry?
@@ -178,14 +180,14 @@ struct LibraryWorkspace: View {
                                     .foregroundStyle(Theme.ink2)
                                 if !calendarAllowed { connectCalendar }
                             } else {
+                                enablePhotos
                                 ForEach(people, id: \.self) { name in
                                     let meetings = records.filter { $0.people.contains(name) }
                                     DisclosureGroup(isExpanded: Binding(get: { person == name }, set: { person = $0 ? name : "" })) {
                                         ForEach(meetings) { row($0.entry) }
                                     } label: {
                                         HStack(spacing: 10) {
-                                            Text(String(name.prefix(1)).uppercased()).font(Theme.uiStrong)
-                                                .frame(width: 30, height: 30).background(Theme.raised, in: Circle()).accessibilityHidden(true)
+                                            ParticipantAvatar(identity: name, label: name, size: 30, enabled: photosAllowed)
                                             Text(name).font(Theme.uiStrong)
                                             Spacer()
                                             Text(meetings.count == 1 ? "1 meeting" : "\(meetings.count) meetings")
@@ -307,8 +309,23 @@ struct LibraryWorkspace: View {
         }
         .onAppear { reloadCalendar() }
         .onReceive(NotificationCenter.default.publisher(for:.EKEventStoreChanged)) { _ in reloadCalendar() }
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in reloadCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in photosAllowed = ParticipantPhoto.allowed; reloadCalendar() }
         .onReceive(Timer.publish(every:60,on:.main,in:.common).autoconnect()) { _ in reloadCalendar() }
+    }
+
+    @ViewBuilder private var enablePhotos: some View {
+        if !photosAllowed {
+            Button("Use contact photos") {
+                Task {
+                    if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
+                        _ = try? await CNContactStore().requestAccess(for: .contacts)
+                    } else if let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts") {
+                        NSWorkspace.shared.open(settings)
+                    }
+                    photosAllowed = ParticipantPhoto.allowed
+                }
+            }.font(Theme.meta)
+        }
     }
 
     private func participants(_ event: LinkedEvent) -> some View {
@@ -316,13 +333,12 @@ struct LibraryWorkspace: View {
             HStack(spacing: 6) {
                 Text("Participants").font(Theme.uiStrong)
                 Text(event.addresses.count.formatted()).font(Theme.meta).foregroundStyle(Theme.ink2)
+                Spacer()
+                enablePhotos
             }
             ForEach(event.addresses.sorted(), id: \.self) { address in
                 HStack(spacing: 9) {
-                    Text(String((event.names[address] ?? address).prefix(1)).uppercased())
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
-                        .frame(width: 24, height: 24)
-                        .background(Theme.raised, in: Circle()).accessibilityHidden(true)
+                    ParticipantAvatar(identity: address, label: event.names[address] ?? address, size: 24, enabled: photosAllowed)
                     VStack(alignment: .leading, spacing: 2) {
                         if let name = event.names[address] { Text(name).font(Theme.uiStrong) }
                         Text(address).font(Theme.meta).textSelection(.enabled)
