@@ -13,6 +13,7 @@ struct MeetingsWindow: View {
     @State private var problem: String?
     @State private var dropping = false
     @FocusState private var listFocused: Bool
+    @FocusState private var searchFocused: Bool
     @Namespace private var selection
 
     @State private var folders: [URL] = []
@@ -125,7 +126,7 @@ struct MeetingsWindow: View {
             } label: { Image(systemName:"slider.horizontal.3") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Library options")
             }.padding(.horizontal,6).padding(.vertical,8)
-        }.padding(12).padding(.top, 36).frame(width: 240)
+        }.padding(12).padding(.top, 36).frame(width: 202)
     }
     @State private var autoAssign = false
     private var notesFolder: URL { model.settings.load().notesFolder }
@@ -146,9 +147,8 @@ struct MeetingsWindow: View {
                         folder = nil; query = ""; filter = ""; select(entry)
                     }.transition(Theme.pageTransition)
                 } else {
-                    HStack(spacing:0) {
-                        sidebar.frame(width:300).background(Theme.canvas)
-                        Theme.line.frame(width:1)
+                    HSplitView {
+                        sidebar.frame(minWidth:235,idealWidth:285,maxWidth:420).background(Theme.canvas)
                         detail.frame(maxWidth:.infinity,maxHeight:.infinity).background(Theme.canvas)
                     }.transition(Theme.pageTransition)
                 }
@@ -232,20 +232,36 @@ struct MeetingsWindow: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Meetings").font(Theme.heading).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
+                Text(folder?.lastPathComponent ?? "All Meetings").lineLimit(1).font(Theme.heading).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !entries.isEmpty { Text("\(visible.count)").font(Theme.meta).monospacedDigit().foregroundStyle(Theme.ink3) }
             }
             .padding(.horizontal, Theme.s5).padding(.top, 44).padding(.bottom, Theme.s3)
             HStack(spacing:7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search meetings", text: $query).textFieldStyle(.plain)
+                TextField("Search meetings", text: $query).textFieldStyle(.plain).focused($searchFocused)
+                if !query.isEmpty {
+                    Button { query = ""; searchFocused = true } label: { Image(systemName:"xmark.circle.fill") }
+                        .buttonStyle(.plain).accessibilityLabel("Clear search")
+                } else {
+                    Button("⌘F") { searchFocused = true }.font(Theme.meta).foregroundStyle(Theme.ink3)
+                        .buttonStyle(.plain).keyboardShortcut("f").accessibilityLabel("Focus search")
+                }
                 Menu {
                     Button("All types") { filter = "" }
                     ForEach(types) { item in Button(item.name) { filter = item.id } }
                 } label: { Image(systemName: filter.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") }
-                .fixedSize().help("Filter by meeting type")
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Filter by meeting type")
             }.padding(7).background(Theme.sidebar,in:RoundedRectangle(cornerRadius:7)).padding(.horizontal, 12).padding(.bottom, 8)
+            if let activeType = types.first(where:{ $0.id == filter }) {
+                Button { filter = "" } label: {
+                    HStack(spacing:6) {
+                        Circle().fill(activeType.tint).frame(width:6,height:6)
+                        Text(activeType.name)
+                        Image(systemName:"xmark").imageScale(.small)
+                    }.font(Theme.meta).padding(.horizontal,9).padding(.vertical,4).background(Theme.raised,in:Capsule())
+                }.buttonStyle(.plain).padding(.horizontal,12).padding(.bottom,6).help("Clear type filter")
+            }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2, pinnedViews: .sectionHeaders) {
@@ -335,7 +351,7 @@ struct MeetingsWindow: View {
             .id(entry.id)
             .transition(.opacity)
         } else {
-            Text("Select a Meeting").font(Theme.ui).foregroundStyle(Theme.ink3)
+            ContentUnavailableView("Select a meeting",systemImage:"doc.text",description:Text("Choose a meeting from the list to read its notes."))
         }
     }
 
@@ -406,7 +422,7 @@ struct MeetingRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(entry.title).font(Theme.uiStrong).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.tail)
+            Text(entry.title).font(Theme.uiStrong).foregroundStyle(Theme.ink).lineLimit(2).truncationMode(.tail)
             HStack(spacing: Theme.s1 + 2) {
                 Text(entry.date.formatted(recent ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated).hour().minute())).fixedSize()
                 if let minutes = entry.minutes { Text("·").foregroundStyle(Theme.ink3).accessibilityHidden(true); Text("\(minutes) min").fixedSize() }
