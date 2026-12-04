@@ -178,3 +178,26 @@ struct CompactPressStyle: ButtonStyle {
             .animation(.easeOut(duration:configuration.isPressed ? 0.08 : 0.15),value:configuration.isPressed)
     }
 }
+
+struct CalendarConnectButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action:action) {
+            HStack(spacing:6) {
+                Image(systemName:"calendar.badge.plus")
+                Text("Connect calendar")
+            }
+            .font(Theme.meta.weight(.medium))
+            .foregroundStyle(hovering ? Theme.ink : Theme.ink2)
+            .padding(.horizontal,9).frame(height:28)
+            .background(hovering ? Theme.raised : Theme.canvas,in:RoundedRectangle(cornerRadius:7))
+            .overlay { RoundedRectangle(cornerRadius:7).strokeBorder(Theme.line) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CompactPressStyle())
+        .onHover { hovering = $0 }
+        .help("Allow OpenOats to show your calendar events")
+    }
+}

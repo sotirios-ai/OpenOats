@@ -9,12 +9,14 @@ struct LinkedEvent: Identifiable {
     let calendarName: String
     let startDate: Date
     let endDate: Date
+    let joinURL: URL?
     let hasGuests: Bool
     let addresses: Set<String>
 
     init?(_ event: EKEvent) {
         guard let start = event.startDate, let end = event.endDate,
               CalendarEvent(event) != nil else { return nil }
+        joinURL = CalendarTitles.joinURL(for:event)
         startDate = start
         endDate = end
         id = event.calendarItemIdentifier + "/" + String((event.occurrenceDate ?? start).timeIntervalSince1970)
@@ -117,7 +119,7 @@ struct RelatedMail: View {
                 }.padding(20).frame(width: 420, height: 360).background(Theme.canvas)
             }
         } else {
-            Button("Connect Calendar") {
+            CalendarConnectButton {
                 Task {
                     if CalendarTitles.denied { NSWorkspace.shared.open(CalendarTitles.privacySettings) }
                     else { _ = await CalendarTitles.requestAccess(); loadEvents(); suggestions = contacts(); address = suggestions.first ?? "" }

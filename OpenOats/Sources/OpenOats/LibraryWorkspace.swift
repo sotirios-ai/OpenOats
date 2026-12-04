@@ -120,7 +120,6 @@ struct LibraryWorkspace: View {
     let openMeeting: (MeetingEntry) -> Void
     @State private var records: [IndexedMeeting] = []
     @State private var upcoming: [LinkedEvent] = []
-    @State private var selectedDay: Date?
     @State private var calendarAllowed = CalendarTitles.allowed
     @State private var source = "Meetings"
     @State private var question = ""
@@ -252,13 +251,16 @@ struct LibraryWorkspace: View {
                                 .transition(Theme.pageTransition)
                             }
                             if !inConversation {
-                            agenda.padding(.top,26)
-                            if !entries.isEmpty {
-                                HStack { Text("Recent meetings").font(Theme.heading); Spacer() }.padding(.top,18)
-                                VStack(spacing:0) {
-                                    ForEach(Array(entries.prefix(4))) { entry in row(entry); Divider() }
+                                agenda.padding(.top,26)
+                                let previous = entries.filter { !$0.isBusy && $0.date <= .now }
+                                Text("Previous meetings").font(Theme.heading).padding(.top,18)
+                                if previous.isEmpty {
+                                    Text("No previous meetings yet.").font(Theme.meta).foregroundStyle(Theme.ink2)
+                                } else {
+                                    LazyVStack(spacing:0) {
+                                        ForEach(previous) { entry in row(entry); Divider() }
+                                    }
                                 }
-                            }
                         }
                         }
                     }.id(section).transition(Theme.pageTransition).frame(maxWidth:840,alignment:.leading)
@@ -304,6 +306,7 @@ struct LibraryWorkspace: View {
                         Text(event.title).font(Theme.display)
                         Text(event.startDate.formatted(date:.abbreviated,time:.shortened) + " – " + event.endDate.formatted(date:Calendar.current.isDate(event.startDate,inSameDayAs:event.endDate) ? .omitted : .abbreviated,time:.shortened))
                         if !event.addresses.isEmpty { Divider(); ForEach(event.addresses.sorted(),id:\.self) { Text($0).font(Theme.meta).textSelection(.enabled) } }
+                        if let url = event.joinURL { Link("Join meeting",destination:url) }
                         Button("Open meeting prep") { eventID = event.id; inspectorID = nil; section = "Meeting prep" }
                     }.frame(maxWidth:.infinity,alignment:.leading).padding(18)
                 }.inspectorColumnWidth(min:220,ideal:284,max:310)
@@ -395,34 +398,38 @@ struct LibraryWorkspace: View {
     private var agenda: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
-                Text(Date.now.formatted(.dateTime.month(.wide).year())).font(Theme.heading)
+                Text("Upcoming meetings").font(Theme.heading)
                 Spacer()
-                Text("Next 7 days").font(Theme.meta).foregroundStyle(Theme.ink3)
-            }
-            WeekSchedule(events:upcoming, selectedDay:$selectedDay) { inspectorID = $0.id }
-            if calendarAllowed {
-                let events = upcoming.filter { event in selectedDay.map { Calendar.current.isDate(event.startDate,inSameDayAs:$0) } ?? true }
-                if events.isEmpty { Text("No upcoming meetings" + (selectedDay == nil ? " this week." : " on this day.")).foregroundStyle(Theme.ink3) }
-                if selectedDay != nil { ForEach(events) { event in
-                    Divider()
-                    Button { withAnimation(Theme.snappy) { inspectorID = event.id } } label: {
-                        HStack(spacing:12) {
-                            Text(event.startDate.formatted(.dateTime.weekday(.abbreviated).hour().minute())).font(Theme.meta).monospacedDigit().frame(width:96,alignment:.leading)
-                            Capsule().fill(event.calendarColor).frame(width:3,height:23)
-                            Text(event.title).font(Theme.uiStrong)
-                            Spacer()
-                            Image(systemName:"chevron.right").foregroundStyle(Theme.ink3)
-                        }.padding(.vertical,5).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }
-                }
-            } else {
-                Button("Connect Calendar") {
-                    Task {
-                        if CalendarTitles.denied { NSWorkspace.shared.open(CalendarTitles.privacySettings) }
-                        else { _ = await CalendarTitles.requestAccess(); reloadCalendar() }
+                if calendarAllowed {
+                    Text("Next 7 days").font(Theme.meta).foregroundStyle(Theme.ink3)
+                } else {
+                    CalendarConnectButton {
+                        Task {
+                            if CalendarTitles.denied { NSWorkspace.shared.open(CalendarTitles.privacySettings) }
+                            else { _ = await CalendarTitles.requestAccess(); reloadCalendar() }
+                        }
                     }
                 }
+            }
+            if calendarAllowed {
+                let events = upcoming.filter { $0.endDate > .now && $0.joinURL != nil }
+                if events.isEmpty { Text("No upcoming meetings this week.").font(Theme.meta).foregroundStyle(Theme.ink2) }
+                VStack(spacing:0) {
+                    ForEach(events) { event in
+                        Button { inspectorID = event.id } label: {
+                            HStack(spacing:10) {
+                                Capsule().fill(event.calendarColor).frame(width:3,height:18)
+                                Text(event.title).font(Theme.uiStrong).lineLimit(1)
+                                Spacer()
+                                Text(event.startDate.formatted(.dateTime.weekday(.abbreviated).hour().minute())).font(Theme.meta).monospacedDigit().foregroundStyle(Theme.ink2)
+                                Image(systemName:"chevron.right").font(Theme.caption).foregroundStyle(Theme.ink3)
+                            }.padding(.vertical,8).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Divider()
+                    }
+                }
+            } else {
+                Text("Connect your calendar to see upcoming meetings.").font(Theme.meta).foregroundStyle(Theme.ink2)
             }
         }
     }
