@@ -151,10 +151,17 @@ struct LibraryWorkspace: View {
         VStack(alignment:.leading, spacing:0) {
             HStack(spacing:7) {
                 Image(systemName:section == "Ask" ? "house" : "rectangle.grid.1x2")
-                Text(section == "Ask" ? (submitted.isEmpty ? "Home" : "Ask OpenOats") : section)
+                Text(section == "Ask" ? (inConversation ? "Ask OpenOats" : "Home") : section)
                 Spacer()
                 if section == "Ask" && !submitted.isEmpty {
-                    Button("Back to Home") { activeModel = nil; deliveredTurns = 0; history.removeAll(); linkedAnswer = nil; submitted = ""; question = ""; response = ""; status = ""; evidence = [] }.disabled(busy)
+                    if inConversation {
+                        Button { showingOverview = true; composing = false } label: { Label("Home",systemImage:"chevron.left") }
+                    } else {
+                        Button("Resume chat") { showingOverview = false }
+                    }
+                    Button { activeModel = nil; deliveredTurns = 0; history.removeAll(); linkedAnswer = nil; submitted = ""; question = ""; response = ""; status = ""; evidence = []; showingOverview = false } label: {
+                        Image(systemName:"square.and.pencil").frame(width:30,height:30)
+                    }.disabled(busy).help("New chat").accessibilityLabel("New chat")
                 } else { Text(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())) }
             }.font(Theme.meta).foregroundStyle(Theme.ink2).padding(.horizontal,24).padding(.top,16).frame(height:56)
             Theme.line.frame(height:1)
@@ -197,10 +204,10 @@ struct LibraryWorkspace: View {
                                 }.clipShape(RoundedRectangle(cornerRadius:8)).overlay { RoundedRectangle(cornerRadius:8).strokeBorder(Theme.line) }
                             }
                         default:
-                            ForEach(history) { turn in
+                            ForEach(inConversation ? history : []) { turn in
                                 VStack(alignment:.leading,spacing:10) {
                                     userMessage(turn.question)
-                                    Text(turn.answer).font(Theme.reading).textSelection(.enabled)
+                                    answerText(turn.answer)
                                     if let meeting = turn.meeting { row(meeting) }
                                     if !turn.sources.isEmpty {
                                         DisclosureGroup("Sources") {
@@ -212,8 +219,8 @@ struct LibraryWorkspace: View {
                                     }
                                 }.padding(.horizontal,12).frame(maxWidth:560,alignment:.leading).frame(maxWidth:.infinity)
                             }
-                            if submitted.isEmpty { composer }
-                            if busy || !response.isEmpty || !status.isEmpty {
+                            if !inConversation { composer }
+                            if inConversation && (busy || !response.isEmpty || !status.isEmpty) {
                                 VStack(alignment:.leading,spacing:10) {
                                     userMessage(submitted).id("currentQuestion")
                                     if busy && response.isEmpty {
@@ -224,7 +231,7 @@ struct LibraryWorkspace: View {
                                     }
                                     if !status.isEmpty { Text(status).font(Theme.meta) }
                                     if !response.isEmpty {
-                                        Text(response).font(Theme.reading).lineSpacing(4).textSelection(.enabled)
+                                        answerText(response)
                                             .frame(maxWidth:.infinity,alignment:.leading)
                                             .transition(Theme.rise)
                                     }
@@ -244,7 +251,7 @@ struct LibraryWorkspace: View {
                                 .frame(maxWidth:.infinity)
                                 .transition(Theme.pageTransition)
                             }
-                            if submitted.isEmpty {
+                            if !inConversation {
                             agenda.padding(.top,26)
                             if !entries.isEmpty {
                                 HStack { Text("Recent meetings").font(Theme.heading); Spacer() }.padding(.top,18)
@@ -261,7 +268,7 @@ struct LibraryWorkspace: View {
                 .animation(Theme.navigationSpring,value:submitted)
                 .onChange(of:history.count) { if !submitted.isEmpty { reader.scrollTo("currentQuestion",anchor:.top) } }
             }
-            if section == "Ask" && !submitted.isEmpty {
+            if section == "Ask" && inConversation {
                 Divider()
                 composer.padding(.horizontal,24).padding(.bottom,12)
             }
@@ -308,7 +315,16 @@ struct LibraryWorkspace: View {
         .onReceive(Timer.publish(every:60,on:.main,in:.common).autoconnect()) { _ in reloadCalendar() }
     }
 
+    @State private var showingOverview = false
+    private var inConversation: Bool { !submitted.isEmpty && !showingOverview }
+
     @State private var inspectorID: String?
+    private func answerText(_ answer: String) -> some View {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax:.inlineOnlyPreservingWhitespace)
+        let formatted = (try? AttributedString(markdown:answer,options:options)) ?? AttributedString(answer)
+        return Text(formatted).font(Theme.reading).lineSpacing(4).textSelection(.enabled)
+    }
+
     private func userMessage(_ text: String) -> some View {
         Text(text).font(Theme.uiStrong).textSelection(.enabled)
             .padding(.horizontal,12).padding(.vertical,8)
@@ -317,12 +333,13 @@ struct LibraryWorkspace: View {
     }
     private var composer: some View {
         VStack(alignment:.leading,spacing:14) {
-            if submitted.isEmpty { HStack(spacing:8) { OatMark(size:22); Text("Ask OpenOats").font(Theme.heading) }.frame(maxWidth:.infinity) }
-            VStack(alignment:.leading,spacing:16) {
-                TextField(submitted.isEmpty ? "Ask about a meeting or project…" : "Ask a follow-up…",text:$question,axis:.vertical)
+            if !inConversation { HStack(spacing:8) { OatMark(size:22); Text("Ask OpenOats").font(Theme.heading) }.frame(maxWidth:.infinity) }
+            VStack(alignment:.leading,spacing:4) {
+                TextField(!inConversation ? "Ask about a meeting or project…" : "Ask a follow-up…",text:$question,axis:.vertical)
                     .lineLimit(1...4).font(.system(size:16)).textFieldStyle(.plain)
+                    .padding(.horizontal,4).padding(.vertical,5)
+                    .accessibilityIdentifier("ask.input")
                     .focused($composing).onSubmit { if canAsk { ask() } }
-                if composing || !question.isEmpty || choosingSource {
                 HStack {
                     Button { choosingSource.toggle() } label: {
                         HStack(spacing:6) {
@@ -331,7 +348,7 @@ struct LibraryWorkspace: View {
                             Image(systemName:"chevron.down").font(.system(size:9))
                         }.font(Theme.meta).foregroundStyle(Theme.ink2)
                             .padding(.horizontal,8).padding(.vertical,5)
-                            .calendarGlass(radius:6)
+                            .background(Theme.raised,in:Capsule())
                             .frame(minHeight:40).contentShape(Rectangle())
                     }.frame(minHeight:40).contentShape(Rectangle()).buttonStyle(CompactPressStyle()).disabled(busy).accessibilityLabel("Search source: " + source)
                     .popover(isPresented:$choosingSource) {
@@ -360,9 +377,8 @@ struct LibraryWorkspace: View {
                             .frame(width:40,height:40).contentShape(Rectangle())
                     }.buttonStyle(CompactPressStyle()).disabled(!canAsk).keyboardShortcut(.return,modifiers:.command)
                         .accessibilityLabel("Ask OpenOats").help("Ask OpenOats (⌘Return)")
-                }.transition(Theme.pageTransition)
                 }
-            }.animation(Theme.navigationSpring,value:composing || !question.isEmpty || choosingSource)
+            }
                 .padding(12)
                 .background {
                     Color.clear.contentShape(Rectangle())
@@ -445,6 +461,7 @@ struct LibraryWorkspace: View {
             turn.meeting ?? (Set(turn.sources.map { $0.0.id }).count == 1 ? turn.sources.first?.0 : nil)
         }.first
         let previousTopic = anchor.map { $0.title + " (" + $0.date.formatted() + ")" } ?? ""
+        showingOverview = false
         submitted = prompt
         question = ""
         sourcesOpen = false
