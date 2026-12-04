@@ -118,6 +118,8 @@ private struct OpenMeetingNotes: Tool {
 
 struct LibraryWorkspace: View {
     let entries: [MeetingEntry]
+    let types: [LibraryType]
+    let notesFolder: URL
     @Binding var section: String
     let openMeeting: (MeetingEntry) -> Void
     @State private var records: [IndexedMeeting] = []
@@ -320,15 +322,7 @@ struct LibraryWorkspace: View {
                             }
                             if !inConversation {
                                 agenda.padding(.top,26)
-                                let previous = entries.filter { !$0.isBusy && $0.date <= .now }
-                                Text("Previous meetings").font(Theme.heading).padding(.top,18)
-                                if previous.isEmpty {
-                                    Text("No previous meetings yet.").font(Theme.meta).foregroundStyle(Theme.ink2)
-                                } else {
-                                    LazyVStack(spacing:0) {
-                                        ForEach(previous) { entry in row(entry); Divider() }
-                                    }
-                                }
+                                previousMeetings.padding(.top, 18)
                         }
                         }
                     }.id(section).transition(Theme.pageTransition).frame(maxWidth:840,alignment:.leading)
@@ -606,6 +600,68 @@ struct LibraryWorkspace: View {
             }
         }
     }
+    private enum Grouping: String, CaseIterable {
+        case none = "None", month = "Month", type = "Meeting type", folder = "Folder"
+    }
+
+    @AppStorage("home.previousMeetingGrouping") private var grouping = Grouping.none
+    @State private var collapsedGroups = Set<String>()
+
+    private func groupTitle(_ entry: MeetingEntry) -> String {
+        switch grouping {
+        case .month: return entry.date.formatted(.dateTime.month(.wide).year())
+        case .type: return types.first { $0.id == entry.typeID }?.name ?? "No meeting type"
+        case .folder:
+            let root = notesFolder.standardizedFileURL.path + "/"
+            guard let parent = entry.meetingFile?.deletingLastPathComponent().standardizedFileURL.path,
+                  parent.hasPrefix(root) else { return "Unfiled" }
+            return String(parent.dropFirst(root.count))
+        case .none: return ""
+        }
+    }
+
+    private var previousMeetings: some View {
+        let previous = entries.filter { !$0.isBusy && $0.date <= .now }
+        let groups = Dictionary(grouping: previous, by: groupTitle)
+        let titles = groups.keys.sorted { a, b in
+            if grouping == .month { return groups[a]!.first!.date > groups[b]!.first!.date }
+            return a.localizedStandardCompare(b) == .orderedAscending
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Previous meetings").font(Theme.heading)
+                Spacer()
+                Menu {
+                    Picker("Group by", selection: $grouping) {
+                        ForEach(Grouping.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                } label: {
+                    Label(grouping == .none ? "Group by" : "Group by · " + grouping.rawValue, systemImage: "rectangle.3.group")
+                }.fixedSize().font(Theme.meta)
+            }
+            if previous.isEmpty { Text("No previous meetings yet.").font(Theme.meta).foregroundStyle(Theme.ink2) }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(titles, id: \.self) { title in
+                    if grouping != .none {
+                        Button {
+                            if !collapsedGroups.insert(title).inserted { collapsedGroups.remove(title) }
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: collapsedGroups.contains(title) ? "chevron.right" : "chevron.down").frame(width: 12)
+                                Text(title).font(Theme.uiStrong)
+                                Text((groups[title]?.count ?? 0).formatted()).font(Theme.meta).foregroundStyle(Theme.ink2)
+                                Spacer()
+                            }.padding(.vertical, 8).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                    if grouping == .none || !collapsedGroups.contains(title) {
+                        ForEach(groups[title] ?? []) { entry in row(entry); Divider() }
+                    }
+                }
+            }
+        }.onChange(of: grouping) { collapsedGroups.removeAll() }
+    }
+
     private var agenda: some View {
         VStack(alignment:.leading,spacing:12) {
             HStack {

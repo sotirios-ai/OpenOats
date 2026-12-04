@@ -143,7 +143,7 @@ struct MeetingsWindow: View {
                 if home && homeSection == "Settings" {
                     SettingsView(model:.shared,page:$settingsPage).transition(Theme.pageTransition)
                 } else if home {
-                    LibraryWorkspace(entries: entries, section: $homeSection) { entry in
+                    LibraryWorkspace(entries: entries, types: types, notesFolder: notesFolder, section: $homeSection) { entry in
                         folder = nil; query = ""; filter = ""; select(entry)
                     }.transition(Theme.pageTransition)
                 } else {
