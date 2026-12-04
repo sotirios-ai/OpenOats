@@ -3,15 +3,15 @@ import SwiftUI
 
 /// Design tokens for the main UI (notes/design.md in the work folder): colours, type, spacing, radii, elevation, motion.
 enum Theme {
-    // Notion Calendar's page, wash, type and separator roles (cron-web 1.144).
-    static let canvas = adaptive(0xffffff,0x191919)
-    static let sidebar = adaptive(0xf8f8f7,0x202020)
+    // Neutral light surfaces and Linear-inspired dark surfaces.
+    static let canvas = adaptive(0xffffff,0x0f1011)
+    static let sidebar = adaptive(0xf8f8f7,0x18191a)
     static let raised = adaptive(0x000000,0xffffff,0.06,0.095)
-    static let line = adaptive(0x544831,0xffffff,0.08,0.055)
-    static let ink = adaptive(0x32302c,0xffffff,1,0.81)
-    static let ink2 = adaptive(0x787774,0xffffff,1,0.445)
-    static let ink3 = adaptive(0x464440,0xffffff,0.55,0.42)
-    static let accent = adaptive(0x2383e2,0x529cca)
+    static let line = adaptive(0x544831,0x34343a,0.08,1)
+    static let ink = adaptive(0x32302c,0xf7f8f8)
+    static let ink2 = adaptive(0x787774,0xb0b4bf)
+    static let ink3 = adaptive(0x464440,0x8a8f98,0.55,1)
+    static let accent = adaptive(0x2383e2,0x828fff)
     static let today = adaptive(0xf04842,0xf15550)
     static let onFill = Color.white
 

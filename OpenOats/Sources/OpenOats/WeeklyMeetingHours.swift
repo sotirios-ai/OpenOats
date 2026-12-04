@@ -48,29 +48,52 @@ struct WeeklyMeetingHours: View {
                     Text(week.id == latest.id ? "this week" : "week of " + week.start.formatted(.dateTime.month(.abbreviated).day()))
                         .font(Theme.ui).foregroundStyle(Theme.ink2)
                 }
-                Chart(weeks) { bucket in
-                    BarMark(x: .value("Week", bucket.start, unit: .weekOfYear), y: .value("Hours", bucket.seconds / 3600), width: .ratio(0.55))
+                Chart(Array(weeks.enumerated()), id: \.element.id) { index, bucket in
+                    BarMark(x: .value("Week", index), y: .value("Hours", bucket.seconds / 3600), width: .ratio(0.55))
                         .cornerRadius(3)
-                        .foregroundStyle(bucket.id == week.id ? Theme.accent : Theme.accent.opacity(0.45))
+                        .foregroundStyle(bucket.id == week.id ? Theme.accent : Theme.accent.opacity(0.55))
                         .accessibilityLabel("Week of " + bucket.start.formatted(date: .abbreviated, time: .omitted))
                         .accessibilityValue(Duration.seconds(bucket.seconds).formatted(.units(allowed: [.hours, .minutes])))
                 }
+                .chartXScale(domain: -0.5...7.5)
                 .chartYScale(domain: 0...max(1, ceil((weeks.map(\.seconds).max() ?? 0) / 3600)))
                 .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) }
                 .chartXAxis {
-                    AxisMarks(values: weeks.map(\.start)) { value in
-                        AxisValueLabel(format: .dateTime.month(.abbreviated).day(), centered: true)
+                    AxisMarks(values: Array(weeks.indices)) { value in
+                        if let index = value.as(Int.self), weeks.indices.contains(index) {
+                            AxisValueLabel { Text(weeks[index].start, format: .dateTime.month(.abbreviated).day()) }
+                        }
                     }
                 }
-                .chartXSelection(value: Binding(get: { selected }, set: { date in
-                    if let date { selected = Calendar.current.dateInterval(of: .weekOfYear, for: date)?.start }
-                }))
+                .chartOverlay { proxy in
+                    GeometryReader { geometry in
+                        if let frame = proxy.plotFrame {
+                            let plot = geometry[frame]
+                            HStack(spacing: 0) {
+                                ForEach(weeks) { bucket in
+                                    Button { selected = bucket.start } label: {
+                                        Rectangle().fill(Color.clear).contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Select week of " + bucket.start.formatted(date: .abbreviated, time: .omitted))
+                                    .help(bucket.start.formatted(date: .abbreviated, time: .omitted) + " · " +
+                                        Duration.seconds(bucket.seconds).formatted(.units(allowed: [.hours, .minutes])))
+                                }
+                            }
+                            .frame(width: plot.width, height: geometry.size.height)
+                            .offset(x: plot.minX)
+                        }
+                    }
+                }
                 .frame(height: 110)
+                Text(week.tracked == 1 ? "1 meeting with a recorded duration" : "\(week.tracked) meetings with recorded durations")
+                    .font(Theme.meta).foregroundStyle(Theme.ink2)
                 if week.missing > 0 {
-                    Text("\(week.missing) \(week.missing == 1 ? "meeting excluded" : "meetings excluded") this week because the duration is missing.")
+                    Text("\(week.missing) \(week.missing == 1 ? "meeting excluded" : "meetings excluded") because the duration is missing.")
                         .font(Theme.meta).foregroundStyle(Theme.ink2)
                 }
-            }.padding(16).background(Theme.sidebar, in: RoundedRectangle(cornerRadius: 12))
+            }.padding(16).background(Theme.sidebar, in: RoundedRectangle(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line).allowsHitTesting(false) }
         }
     }
 }
