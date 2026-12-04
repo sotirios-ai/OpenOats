@@ -268,6 +268,44 @@ enum MeetingPeople {
         }
         return "calendarLink.mailContact." + (entry.folder?.id ?? "\(entry.date.timeIntervalSince1970)/\(entry.title)")
     }
+    /// Imported meetings can identify attendees by name alone. Keep these out of mail addressing.
+    static func participantNames(in markdown: String, title: String, knownEmails: Set<String>) -> Set<String> {
+        var names = Set<String>()
+        func add(_ raw: String) {
+            let name = raw.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"'")))
+            let words = name.split(separator: " ")
+            guard (1...5).contains(words.count), name.count > 1, name.count <= 80,
+                  name.allSatisfy({ $0.isLetter || " .’'-".contains($0) }),
+                  !["you", "me", "them", "speaker", "unknown", "other", "others", "participant", "none", "null"].contains(name.lowercased()),
+                  !name.lowercased().hasPrefix("speaker ") else { return }
+            names.insert(name)
+        }
+        let lines = markdown.components(separatedBy: .newlines)
+        if lines.first == "---" {
+            var inParticipants = false
+            for line in lines.dropFirst() {
+                if line == "---" { break }
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if inParticipants, trimmed.hasPrefix("- ") {
+                    add(String(trimmed.dropFirst(2)))
+                } else if !line.hasPrefix(" ") && !line.isEmpty {
+                    let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+                    inParticipants = parts.count == 2 && ["participants","attendees","invitees"].contains(parts[0].lowercased())
+                    if inParticipants {
+                        let value = parts[1].trimmingCharacters(in: CharacterSet(charactersIn: " []"))
+                        for item in value.components(separatedBy: ",") { add(item) }
+                    }
+                }
+            }
+        }
+        if names.isEmpty && knownEmails.isEmpty {
+            let pair = title.components(separatedBy: " - ").first ?? title
+            let sides = pair.components(separatedBy: "<>")
+            if sides.count == 2 { sides.forEach(add) }
+        }
+        return names
+    }
+
     static func contacts(_ entry: MeetingEntry) -> [String] {
         var result = Set<String>()
         if let file = entry.meetingFile, let text = try? String(contentsOf: file, encoding: .utf8), text.hasPrefix("---\n"),

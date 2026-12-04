@@ -27,8 +27,9 @@ private struct IndexedMeeting: Sendable, Identifiable {
                     if let saved { return event.id == saved }
                     return event.title.caseInsensitiveCompare(entry.title) == .orderedSame && event.startDate < entry.date.addingTimeInterval(max(entry.duration ?? 60,60)) && event.endDate > entry.date
                 }
-                if matches.count == 1 { people = matches[0].addresses }
+                if matches.count == 1 { people.formUnion(matches[0].addresses) }
             }
+            people.formUnion(MeetingPeople.participantNames(in: markdown, title: entry.title, knownEmails: people))
             var content = markdown[...]
             if content.hasPrefix("---\n"), let boundary = content.range(of:"\n---\n",range:content.index(content.startIndex,offsetBy:3)..<content.endIndex) {
                 content = content[boundary.upperBound...]
@@ -170,10 +171,29 @@ struct LibraryWorkspace: View {
                     if section != "Ask" && section != "Meeting prep" { Text(section).font(Theme.title).padding(.bottom,12) }
                         switch section {
                         case "People":
-                            if people.isEmpty { Text("No attendee addresses in this library.") }
-                            else {
-                                Picker("Person",selection:$person) { ForEach(people,id:\.self) { Text($0) } }
-                                ForEach(records.filter { $0.people.contains(person) }) { row($0.entry) }
+                            if loading {
+                                ProgressView("Loading people…").controlSize(.small)
+                            } else if people.isEmpty {
+                                Label("No participants found in your meeting notes.", systemImage: "person.2")
+                                    .foregroundStyle(Theme.ink2)
+                                if !calendarAllowed { connectCalendar }
+                            } else {
+                                ForEach(people, id: \.self) { name in
+                                    let meetings = records.filter { $0.people.contains(name) }
+                                    DisclosureGroup(isExpanded: Binding(get: { person == name }, set: { person = $0 ? name : "" })) {
+                                        ForEach(meetings) { row($0.entry) }
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            Text(String(name.prefix(1)).uppercased()).font(Theme.uiStrong)
+                                                .frame(width: 30, height: 30).background(Theme.raised, in: Circle()).accessibilityHidden(true)
+                                            Text(name).font(Theme.uiStrong)
+                                            Spacer()
+                                            Text(meetings.count == 1 ? "1 meeting" : "\(meetings.count) meetings")
+                                                .font(Theme.meta).foregroundStyle(Theme.ink2)
+                                        }.padding(.vertical, 4)
+                                    }
+                                    Divider()
+                                }
                             }
                         case "Meeting prep":
                             meetingPrep
@@ -274,7 +294,7 @@ struct LibraryWorkspace: View {
             guard !Task.isCancelled else { return }
             index = search
             records = loaded
-            if !people.contains(person) { person = people.first ?? "" }
+            if !people.contains(person) { person = "" }
             loading = false
         }
         .onChange(of:section) { inspectorID = nil }
